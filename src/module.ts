@@ -1,0 +1,115 @@
+/**
+ * How she moves from the voices, as a module of the core: it runs a speech-to-motion engine (arklight-ai-sway,
+ * a program of its own with its own weights; nothing of it is in this package), gives it both voices on one
+ * clock, and sends what it works out as `body.pose` (source "sway") about `fps` times a second. The body pages
+ * (nimbi-body) choose between sources by their settings' `sources` and keep the turns within the model's limits.
+ *
+ * Her voice goes in as each sentence is queued, before it plays (speech.queued), so her movement keeps time
+ * with what is heard; the owner's voice goes in as it comes (voice.audio), as one unbroken stream.
+ *
+ *   [sway]
+ *   command = "C:/.../sway_engine.exe"   # the engine program
+ *   args = ["serve"]                     # and what it is given (its own options too, e.g. "--device", "Vulkan0")
+ *   fps = 60
+ *
+ * In the core's config, the package is this file:
+ *   packages = [".../nimbi-sway/src/module.ts"]  and  modules = ["sway"]
+ */
+import { parseSection, z, type BodyState, type ModuleCatalog, type ModuleContext, type NimbiModule } from '@arklight/nimbi-kernel';
+import { Engine } from './engine.ts';
+import { Clock, OtherFeed, pcm, SelfTrack, type ToEngine } from './feed.ts';
+import { Frames, toPose } from './frames.ts';
+
+const swaySectionSchema = z.object({
+  command: z.string().min(1),
+  args: z.array(z.string()).default(['serve']),
+  fps: z.number().min(10).max(120).default(60),
+  /** How long the engine may take to load (seconds). */
+  readySec: z.number().min(1).default(120),
+});
+
+/** Breaths a minute, for the pose's breath (the engine does not make one). */
+const BREATHS_PER_MINUTE = 15;
+/** With no voice of the owner's for this long, silence is sent so the engine's now keeps moving (seconds). */
+const QUIET_SEC = 0.1;
+
+export class SwayModule implements NimbiModule {
+  readonly id = 'sway';
+  readonly provides = [] as const;
+  private engine: Engine | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private offs: (() => void)[] = [];
+
+  async start(ctx: ModuleContext): Promise<void> {
+    const cfg = parseSection(swaySectionSchema, ctx.config, 'sway');
+    const { engine, ready } = await Engine.start(cfg.command, cfg.args, ctx.log, cfg.readySec * 1000);
+    this.engine = engine;
+    const clock = new Clock(performance.now());
+    const send = (m: ToEngine) => engine.send(m);
+    const frames = new Frames();
+    const other = new OtherFeed(send);
+    const self = new SelfTrack();
+    engine.onFrame = (t, ch) => frames.push(t, ch);
+    engine.onExit = (code) => ctx.log.error(`the engine stopped (${code}): she no longer moves by it`);
+
+    let state: BodyState = 'awake';
+    let listening = false;
+    let thinkingSince = -1;
+    this.offs.push(
+      ctx.bus.on('speech.queued', ({ samples, startsAt, durationMs }) => {
+        const t = clock.sec(startsAt);
+        const end = t + durationMs / 1000;
+        send({ type: 'audio', stream: 'self', t, pcm: pcm(samples) });
+        send({ type: 'vad', stream: 'self', t, on: true });
+        send({ type: 'vad', stream: 'self', t: end, on: false });
+        self.add(t, end);
+      }),
+      ctx.bus.on('speech.cut', ({ at }) => {
+        const t = clock.sec(at);
+        send({ type: 'cut', stream: 'self', t });
+        send({ type: 'vad', stream: 'self', t, on: false });
+        self.cut(t);
+      }),
+      ctx.bus.on('voice.audio', ({ samples, at }) => other.audio(samples, clock.sec(at))),
+      ctx.bus.on('hear.start', ({ at }) => {
+        listening = true;
+        thinkingSince = -1;
+        send({ type: 'vad', stream: 'other', t: clock.sec(at), on: true });
+      }),
+      ctx.bus.on('hear.stop', ({ at, voiceEndedAt }) => {
+        listening = false;
+        thinkingSince = clock.sec(at);
+        send({ type: 'vad', stream: 'other', t: clock.sec(voiceEndedAt ?? at), on: false });
+      }),
+      ctx.bus.on('body.state', ({ state: s }) => {
+        state = s;
+      }),
+    );
+
+    const frameMs = 1000 / cfg.fps;
+    this.timer = setInterval(() => {
+      const now = clock.sec(performance.now());
+      if (now - other.end > QUIET_SEC) other.silence(now);
+      const ch = frames.at(now);
+      frames.dropBefore(now - 1);
+      if (!ch) return;
+      const speaking = self.speaking(now);
+      if (speaking) thinkingSince = -1;
+      const thinking = thinkingSince >= 0 && now - thinkingSince < 10;
+      const breath = 0.5 - 0.5 * Math.cos((2 * Math.PI * now * BREATHS_PER_MINUTE) / 60);
+      ctx.bus.emit('body.pose', toPose(ch, { state, listening, speaking, thinking, breath }));
+    }, frameMs);
+    ctx.log.info(`the engine is ready (${ready.fps ?? '?'} frames a second from it, sent at ${cfg.fps})`);
+  }
+
+  async stop(): Promise<void> {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const off of this.offs) off();
+    this.offs = [];
+    await this.engine?.stop();
+    this.engine = null;
+  }
+}
+
+export const nimbiModules: ModuleCatalog = { sway: () => new SwayModule() };

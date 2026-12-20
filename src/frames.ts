@@ -1,0 +1,130 @@
+/**
+ * The engine's frames: named channels (no model format in them) on the call's audio clock, 37.5 a second and
+ * a little ahead of now. They are kept here in order and read back at any time between them (in a straight line),
+ * so the core can send a pose at its own rate.
+ */
+import type { BodyState, Pose } from '@arklight/nimbi-kernel';
+
+type Turn3 = { yaw: number; pitch: number; roll: number };
+
+/** One frame's channels, as the engine sends them (arms and shoulders only when it moves the arms). */
+export type Channels = {
+  head: Turn3;
+  body: Turn3;
+  gaze: { x: number; y: number };
+  eyesClosed: number;
+  eyeSmile?: { left: number; right: number };
+  mouth: number;
+  mouthForm?: number;
+  brows?: Record<string, { y: number; angle: number; form: number }>;
+  arms?: { left: number; right: number };
+  shoulders?: number;
+};
+
+/** a and b mixed: k = 0 is a, 1 is b. Numbers in the same places of both are mixed; anything else is a's. */
+export function mix<T>(a: T, b: T, k: number): T {
+  if (typeof a === 'number' && typeof b === 'number') return (a + (b - a) * k) as T;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(a)) out[key] = mix(v, (b as Record<string, unknown>)[key], k);
+    return out as T;
+  }
+  return a;
+}
+
+export class Frames {
+  private ts: number[] = [];
+  private chs: Channels[] = [];
+
+  get size(): number {
+    return this.ts.length;
+  }
+
+  /** The time of the last frame (seconds), or -Infinity with none. */
+  get last(): number {
+    return this.ts.length ? this.ts[this.ts.length - 1]! : -Infinity;
+  }
+
+  /** Adds a frame. One at or before the last replaces the frames from its time on (the engine went back). */
+  push(t: number, ch: Channels): void {
+    if (t <= this.last) {
+      const i = this.index(t);
+      this.ts.length = i;
+      this.chs.length = i;
+    }
+    this.ts.push(t);
+    this.chs.push(ch);
+  }
+
+  /** The channels at t: mixed between the frames around it, the first before them, the last after them (held). */
+  at(t: number): Channels | null {
+    const n = this.ts.length;
+    if (n === 0) return null;
+    if (t <= this.ts[0]!) return this.chs[0]!;
+    if (t >= this.ts[n - 1]!) return this.chs[n - 1]!;
+    const i = this.index(t); // ts[i - 1] < t <= ts[i]
+    const t0 = this.ts[i - 1]!;
+    const t1 = this.ts[i]!;
+    return mix(this.chs[i - 1]!, this.chs[i]!, (t - t0) / (t1 - t0));
+  }
+
+  /** Forgets the frames before t, keeping the one just before it (to mix from). */
+  dropBefore(t: number): void {
+    const i = this.index(t) - 1;
+    if (i > 0) {
+      this.ts.splice(0, i);
+      this.chs.splice(0, i);
+    }
+  }
+
+  /** The first index whose time is t or later. */
+  private index(t: number): number {
+    let lo = 0;
+    let hi = this.ts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.ts[mid]! < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : 0));
+const turn = (t: Turn3): Pose['head'] => ({ yaw: t.yaw, pitch: t.pitch, roll: t.roll });
+
+/** What the engine does not know, from the core's events. */
+export type Situation = {
+  state: BodyState;
+  listening: boolean;
+  speaking: boolean;
+  thinking: boolean;
+  /** Breathing, 0 to 1 and back. */
+  breath: number;
+};
+
+/**
+ * A frame's channels as a pose for the body pages. The turns are left as the engine made them (the body page
+ * keeps them within the model's limits). Asleep, the eyes are shut; away, she is not seen. Brows, eyeSmile and
+ * mouthForm have no place in a pose yet, so they are not sent.
+ */
+export function toPose(ch: Channels, s: Situation): Pose {
+  return {
+    mouth: s.state === 'asleep' ? 0 : clamp(ch.mouth, 0, 1),
+    expressions: {},
+    eyesClosed: s.state === 'asleep' ? 1 : clamp(ch.eyesClosed, 0, 1),
+    gaze: { x: clamp(ch.gaze.x, -1, 1), y: clamp(ch.gaze.y, -1, 1) },
+    head: turn(ch.head),
+    body: turn(ch.body),
+    whole: { x: 0, y: 0, roll: 0, pivot: 1 },
+    arms: { left: clamp(ch.arms?.left ?? 0, -1, 1), right: clamp(ch.arms?.right ?? 0, -1, 1) },
+    shoulders: clamp(ch.shoulders ?? 0, 0, 1),
+    breath: clamp(s.breath, 0, 1),
+    state: s.state,
+    listening: s.listening,
+    speaking: s.speaking,
+    thinking: s.thinking,
+    visible: s.state !== 'away',
+    source: 'sway',
+  };
+}
