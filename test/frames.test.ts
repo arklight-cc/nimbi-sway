@@ -99,3 +99,11 @@ describe('swing', () => {
     expect(first).toBeLessThan(11);
   });
 });
+
+describe('whole tilt', () => {
+  it('the pose tilts the whole avatar about her bottom when given, else not at all', () => {
+    expect(toPose(ch(0), awake).whole).toEqual({ x: 0, y: 0, roll: 0, pivot: 1 });
+    expect(toPose(ch(0), { ...awake, wholeRoll: 2.5 }).whole).toEqual({ x: 0, y: 0, roll: 2.5, pivot: 1 });
+    expect(toPose(ch(0), { ...awake, wholeRoll: Number.NaN }).whole.roll).toBe(0);
+  });
+});

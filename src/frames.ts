@@ -153,6 +153,8 @@ export type Situation = {
   thinking: boolean;
   /** Breathing, 0 to 1 and back. */
   breath: number;
+  /** The whole avatar's tilt (degrees, as Pose.whole.roll), turned about her bottom; 0 when not given. */
+  wholeRoll?: number;
 };
 
 /**
@@ -168,7 +170,7 @@ export function toPose(ch: Channels, s: Situation): Pose {
     gaze: { x: clamp(ch.gaze.x, -1, 1), y: clamp(ch.gaze.y, -1, 1) },
     head: turn(ch.head),
     body: turn(ch.body),
-    whole: { x: 0, y: 0, roll: 0, pivot: 1 },
+    whole: { x: 0, y: 0, roll: Number.isFinite(s.wholeRoll) ? s.wholeRoll! : 0, pivot: 1 },
     arms: { left: clamp(ch.arms?.left ?? 0, -1, 1), right: clamp(ch.arms?.right ?? 0, -1, 1) },
     shoulders: clamp(ch.shoulders ?? 0, 0, 1),
     breath: clamp(s.breath, 0, 1),

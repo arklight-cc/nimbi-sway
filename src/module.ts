@@ -12,6 +12,8 @@
  *   args = ["serve"]                     # and what it is given (its own options too, e.g. "--device", "Vulkan0")
  *   fps = 60
  *   quietGain = 1                        # while she is not speaking, how much larger her head, body and gaze move
+ *   wholeRoll = 0                        # the whole avatar tilts with her body's tilt, this x it (0.4: as nimbi-motion)
+ *   wholeSec = 0.15                      # and this long after it
  *
  * In the core's config, the package is this file:
  *   packages = [".../nimbi-sway/src/module.ts"]  and  modules = ["sway"]
@@ -29,6 +31,10 @@ const swaySectionSchema = z.object({
   readySec: z.number().min(1).default(120),
   /** While she is not speaking, her turns and gaze move this much more about where they have been lately. */
   quietGain: z.number().min(0).max(5).default(1),
+  /** The whole avatar tilts with her body's tilt (about her bottom), this many times it; 0: it does not. */
+  wholeRoll: z.number().min(-2).max(2).default(0),
+  /** How long after the body the whole avatar follows (seconds). */
+  wholeSec: z.number().min(0).max(2).default(0.15),
 });
 
 /** Breaths a minute, for the pose's breath (the engine does not make one). */
@@ -92,6 +98,7 @@ export class SwayModule implements NimbiModule {
     const frameMs = 1000 / cfg.fps;
     const swing = new Swing();
     let lastTick = -1;
+    let whole = 0;
     this.timer = setInterval(() => {
       const now = clock.sec(performance.now());
       if (now - other.end > QUIET_SEC) other.silence(now);
@@ -104,8 +111,11 @@ export class SwayModule implements NimbiModule {
       const dt = lastTick < 0 ? 0 : now - lastTick;
       lastTick = now;
       const moved = swing.apply(ch, speaking ? 1 : cfg.quietGain, dt);
+      // the whole of her follows the body's tilt a moment later
+      const kw = cfg.wholeSec > 0.02 ? 1 - Math.exp(-dt / cfg.wholeSec) : 1;
+      whole += (moved.body.roll * cfg.wholeRoll - whole) * kw;
       const breath = 0.5 - 0.5 * Math.cos((2 * Math.PI * now * BREATHS_PER_MINUTE) / 60);
-      ctx.bus.emit('body.pose', toPose(moved, { state, listening, speaking, thinking, breath }));
+      ctx.bus.emit('body.pose', toPose(moved, { state, listening, speaking, thinking, breath, wholeRoll: whole }));
     }, frameMs);
     ctx.log.info(`the engine is ready (${ready.fps ?? '?'} frames a second from it, sent at ${cfg.fps})`);
   }
