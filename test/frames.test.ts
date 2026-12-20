@@ -58,15 +58,30 @@ describe('a pose from the channels', () => {
 });
 
 describe('swing', () => {
-  it('makes the moves about the slow mean larger, not the lean she holds', () => {
-    const s = new Swing(4, 0.0001);
-    // she holds a lean of 10 degrees for a while: it stays 10
+  it('makes slow moves about the slow mean larger, not the lean she holds', () => {
+    const s = new Swing(1000, 0.5, 0.0001);
     let out = s.apply(ch(10), 2, 0);
-    for (let i = 0; i < 400; i++) out = s.apply(ch(10), 2, 0.05);
-    expect(out.head.yaw).toBeCloseTo(10, 3);
-    // then turns 2 degrees more: shown as about 4 more
-    out = s.apply(ch(12), 2, 0.001);
+    expect(out.head.yaw).toBe(10);
+    // she turns slowly 2 degrees more and stays: once the quick mean has caught up, shown as about 4 more
+    for (let i = 0; i < 100; i++) out = s.apply(ch(12), 2, 0.05);
     expect(out.head.yaw).toBeCloseTo(14, 1);
+  });
+
+  it('a lean she holds for long stays as it is', () => {
+    const s = new Swing(4, 0.5, 0.0001);
+    let out = s.apply(ch(10), 2, 0);
+    for (let i = 0; i < 1000; i++) out = s.apply(ch(10), 2, 0.05);
+    expect(out.head.yaw).toBeCloseTo(10, 3);
+  });
+
+  it('a quick nod keeps its size', () => {
+    const s = new Swing(1000, 0.5, 0.0001);
+    s.apply(ch(0), 2, 0);
+    for (let i = 0; i < 10; i++) s.apply(ch(0), 2, 0.05);
+    // 20 degrees in 16 ms: shown as little more than 20
+    const out = s.apply(ch(20), 2, 0.016);
+    expect(out.head.yaw).toBeGreaterThan(20);
+    expect(out.head.yaw).toBeLessThan(21);
   });
 
   it('with a gain of 1 gives the channels as they are', () => {
@@ -77,7 +92,7 @@ describe('swing', () => {
   });
 
   it('the gain changes slowly', () => {
-    const s = new Swing(1000, 0.6);
+    const s = new Swing(1000, 0.0001, 0.6);
     s.apply(ch(0), 1, 0);
     const first = s.apply(ch(10), 3, 0.016).head.yaw;
     expect(first).toBeGreaterThan(10);
