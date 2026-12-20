@@ -13,6 +13,7 @@ is in this package. This package only starts it and talks to it, one JSON object
 command = "C:/.../sway_engine.exe"   # the engine program
 args = ["serve"]                     # what it is given (its own options too, e.g. "--device", "Vulkan0")
 fps = 60
+quietGain = 1        # while she is not speaking, her head, body and gaze move this much more
 readySec = 120                       # how long it may take to load
 ```
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Frames, mix, toPose, type Channels } from '../src/index.ts';
+import { Frames, mix, Swing, toPose, type Channels } from '../src/index.ts';
 
 const ch = (yaw: number, mouth = 0): Channels => ({ head: { yaw, pitch: 0, roll: 0 }, body: { yaw: 0, pitch: 0, roll: 0 }, gaze: { x: 0, y: 0 }, eyesClosed: 0, mouth });
 const awake = { state: 'awake' as const, listening: false, speaking: false, thinking: false, breath: 0.5 };
@@ -54,5 +54,33 @@ describe('a pose from the channels', () => {
     const asleep = toPose(ch(0, 0.8), { ...awake, state: 'asleep' });
     expect([asleep.eyesClosed, asleep.mouth]).toEqual([1, 0]);
     expect(toPose(ch(0), { ...awake, state: 'away' }).visible).toBe(false);
+  });
+});
+
+describe('swing', () => {
+  it('makes the moves about the slow mean larger, not the lean she holds', () => {
+    const s = new Swing(4, 0.0001);
+    // she holds a lean of 10 degrees for a while: it stays 10
+    let out = s.apply(ch(10), 2, 0);
+    for (let i = 0; i < 400; i++) out = s.apply(ch(10), 2, 0.05);
+    expect(out.head.yaw).toBeCloseTo(10, 3);
+    // then turns 2 degrees more: shown as about 4 more
+    out = s.apply(ch(12), 2, 0.001);
+    expect(out.head.yaw).toBeCloseTo(14, 1);
+  });
+
+  it('with a gain of 1 gives the channels as they are', () => {
+    const s = new Swing();
+    const c = ch(5);
+    expect(s.apply(c, 1, 0)).toBe(c);
+    expect(s.apply(ch(20), 1, 0.05).head.yaw).toBe(20);
+  });
+
+  it('the gain changes slowly', () => {
+    const s = new Swing(1000, 0.6);
+    s.apply(ch(0), 1, 0);
+    const first = s.apply(ch(10), 3, 0.016).head.yaw;
+    expect(first).toBeGreaterThan(10);
+    expect(first).toBeLessThan(11);
   });
 });

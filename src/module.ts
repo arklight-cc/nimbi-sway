@@ -11,6 +11,7 @@
  *   command = "C:/.../sway_engine.exe"   # the engine program
  *   args = ["serve"]                     # and what it is given (its own options too, e.g. "--device", "Vulkan0")
  *   fps = 60
+ *   quietGain = 1                        # while she is not speaking, how much larger her head, body and gaze move
  *
  * In the core's config, the package is this file:
  *   packages = [".../nimbi-sway/src/module.ts"]  and  modules = ["sway"]
@@ -18,7 +19,7 @@
 import { parseSection, z, type BodyState, type ModuleCatalog, type ModuleContext, type NimbiModule } from '@arklight/nimbi-kernel';
 import { Engine } from './engine.ts';
 import { Clock, OtherFeed, pcm, SelfTrack, type ToEngine } from './feed.ts';
-import { Frames, toPose } from './frames.ts';
+import { Frames, Swing, toPose } from './frames.ts';
 
 const swaySectionSchema = z.object({
   command: z.string().min(1),
@@ -26,6 +27,8 @@ const swaySectionSchema = z.object({
   fps: z.number().min(10).max(120).default(60),
   /** How long the engine may take to load (seconds). */
   readySec: z.number().min(1).default(120),
+  /** While she is not speaking, her turns and gaze move this much more about where they have been lately. */
+  quietGain: z.number().min(0).max(5).default(1),
 });
 
 /** Breaths a minute, for the pose's breath (the engine does not make one). */
@@ -87,6 +90,8 @@ export class SwayModule implements NimbiModule {
     );
 
     const frameMs = 1000 / cfg.fps;
+    const swing = new Swing();
+    let lastTick = -1;
     this.timer = setInterval(() => {
       const now = clock.sec(performance.now());
       if (now - other.end > QUIET_SEC) other.silence(now);
@@ -96,8 +101,11 @@ export class SwayModule implements NimbiModule {
       const speaking = self.speaking(now);
       if (speaking) thinkingSince = -1;
       const thinking = thinkingSince >= 0 && now - thinkingSince < 10;
+      const dt = lastTick < 0 ? 0 : now - lastTick;
+      lastTick = now;
+      const moved = swing.apply(ch, speaking ? 1 : cfg.quietGain, dt);
       const breath = 0.5 - 0.5 * Math.cos((2 * Math.PI * now * BREATHS_PER_MINUTE) / 60);
-      ctx.bus.emit('body.pose', toPose(ch, { state, listening, speaking, thinking, breath }));
+      ctx.bus.emit('body.pose', toPose(moved, { state, listening, speaking, thinking, breath }));
     }, frameMs);
     ctx.log.info(`the engine is ready (${ready.fps ?? '?'} frames a second from it, sent at ${cfg.fps})`);
   }

@@ -90,6 +90,50 @@ export class Frames {
   }
 }
 
+/** The channels Swing makes larger: the turns of head and body, and the gaze. */
+const SWUNG = [
+  ['head', 'yaw'],
+  ['head', 'pitch'],
+  ['head', 'roll'],
+  ['body', 'yaw'],
+  ['body', 'pitch'],
+  ['body', 'roll'],
+  ['gaze', 'x'],
+  ['gaze', 'y'],
+] as const;
+
+/**
+ * Makes the turns and the gaze larger by a gain: each moves away from where it has been lately (a slow mean,
+ * so a lean she holds is not made larger, only how she moves about it). The gain changes slowly, so no jump is
+ * seen when it does.
+ */
+export class Swing {
+  private base: number[] | null = null;
+  private gain = 1;
+
+  /** baseSec: how slowly the mean follows; changeSec: how slowly the gain changes. */
+  constructor(
+    private readonly baseSec = 4,
+    private readonly changeSec = 0.6,
+  ) {}
+
+  /** ch with the gain toward `target`, dt seconds after the last call. */
+  apply(ch: Channels, target: number, dt: number): Channels {
+    const now = SWUNG.map(([a, b]) => (ch[a] as Record<string, number>)[b]!);
+    if (!this.base) this.base = [...now];
+    const kb = 1 - Math.exp(-dt / this.baseSec);
+    const kg = 1 - Math.exp(-dt / this.changeSec);
+    this.base = this.base.map((m, i) => m + (now[i]! - m) * kb);
+    this.gain += (target - this.gain) * kg;
+    if (Math.abs(this.gain - 1) < 1e-3) return ch;
+    const out = { ...ch, head: { ...ch.head }, body: { ...ch.body }, gaze: { ...ch.gaze } };
+    SWUNG.forEach(([a, b], i) => {
+      (out[a] as Record<string, number>)[b] = this.base![i]! + (now[i]! - this.base![i]!) * this.gain;
+    });
+    return out;
+  }
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : 0));
 const turn = (t: Turn3): Pose['head'] => ({ yaw: t.yaw, pitch: t.pitch, roll: t.roll });
 
