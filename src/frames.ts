@@ -143,6 +143,22 @@ export class Swing {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : 0));
+const brow = (b: { y: number; angle: number; form: number } | undefined) => ({ y: clamp(b?.y ?? 0, -1, 1), angle: clamp(b?.angle ?? 0, -1, 1), form: clamp(b?.form ?? 0, -1, 1) });
+
+/** The face's finer parts from the engine, plain while asleep; none of them when the engine sent none. */
+function face(ch: Channels, asleep: boolean): Pick<Pose, 'eyeSmile' | 'brows' | 'mouthForm'> {
+  const out: Pick<Pose, 'eyeSmile' | 'brows' | 'mouthForm'> = {};
+  const k = (v: number) => (asleep ? 0 : v);
+  if (ch.eyeSmile) out.eyeSmile = { left: k(clamp(ch.eyeSmile.left, 0, 1)), right: k(clamp(ch.eyeSmile.right, 0, 1)) };
+  if (ch.brows) {
+    const l = brow(ch.brows.left);
+    const r = brow(ch.brows.right);
+    out.brows = { left: { y: k(l.y), angle: k(l.angle), form: k(l.form) }, right: { y: k(r.y), angle: k(r.angle), form: k(r.form) } };
+  }
+  if (typeof ch.mouthForm === 'number') out.mouthForm = k(clamp(ch.mouthForm, -1, 1));
+  return out;
+}
+
 const turn = (t: Turn3): Pose['head'] => ({ yaw: t.yaw, pitch: t.pitch, roll: t.roll });
 
 /** What the engine does not know, from the core's events. */
@@ -159,8 +175,8 @@ export type Situation = {
 
 /**
  * A frame's channels as a pose for the body pages. The turns are left as the engine made them (the body page
- * keeps them within the model's limits). Asleep, the eyes are shut; away, she is not seen. Brows, eyeSmile and
- * mouthForm have no place in a pose yet, so they are not sent.
+ * keeps them within the model's limits). Asleep, the eyes are shut and the face plain; away, she is not seen.
+ * Brows, the eyes' smile and the mouth's shape go as the engine sends them (left out when it sends none).
  */
 export function toPose(ch: Channels, s: Situation): Pose {
   return {
@@ -168,6 +184,7 @@ export function toPose(ch: Channels, s: Situation): Pose {
     expressions: {},
     eyesClosed: s.state === 'asleep' ? 1 : clamp(ch.eyesClosed, 0, 1),
     gaze: { x: clamp(ch.gaze.x, -1, 1), y: clamp(ch.gaze.y, -1, 1) },
+    ...face(ch, s.state === 'asleep'),
     head: turn(ch.head),
     body: turn(ch.body),
     whole: { x: 0, y: 0, roll: Number.isFinite(s.wholeRoll) ? s.wholeRoll! : 0, pivot: 1 },

@@ -107,3 +107,23 @@ describe('whole tilt', () => {
     expect(toPose(ch(0), { ...awake, wholeRoll: Number.NaN }).whole.roll).toBe(0);
   });
 });
+
+describe('face', () => {
+  const full = (): Channels => ({ ...ch(0), eyeSmile: { left: 0.4, right: 1.5 }, mouthForm: -2, brows: { left: { y: 0.3, angle: -0.2, form: 0.1 }, right: { y: 2, angle: 0, form: -0.5 } } });
+
+  it('sends brows, the eyes smile and the mouth shape as the engine made them, within their ranges', () => {
+    const p = toPose(full(), awake);
+    expect(p.eyeSmile).toEqual({ left: 0.4, right: 1 });
+    expect(p.mouthForm).toBe(-1);
+    expect(p.brows).toEqual({ left: { y: 0.3, angle: -0.2, form: 0.1 }, right: { y: 1, angle: 0, form: -0.5 } });
+  });
+
+  it('a plain face while asleep, and none of them when the engine sent none', () => {
+    const p = toPose(full(), { ...awake, state: 'asleep' });
+    expect(p.mouthForm).toBe(0);
+    expect(p.eyeSmile).toEqual({ left: 0, right: 0 });
+    expect(p.brows!.right.y).toBe(0);
+    const q = toPose(ch(0), awake);
+    expect('brows' in q || 'eyeSmile' in q || 'mouthForm' in q).toBe(false);
+  });
+});

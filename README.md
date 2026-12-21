@@ -34,10 +34,10 @@ What goes to the engine:
   `hear.stop`) go in too.
 
 What comes back is frames on that clock, a little ahead of now; the pose sent is the one for now, mixed between
-the frames around it. The engine makes the head and body turns, the eyes (where they look, how closed), and the
-mouth; the rest of the pose comes from the core's events (asleep: eyes shut; away: not seen; listening,
-speaking, thinking) and a steady breath. Not sent yet: brows, eye smile and mouth shape (the pose has no place
-for them yet) and the look of a feeling (`expressions` is empty).
+the frames around it. The engine makes the head and body turns, the eyes (where they look, how closed, their
+smile), the brows, and the mouth (how open, its shape); the rest of the pose comes from the core's events
+(asleep: eyes shut, face plain; away: not seen; listening, speaking, thinking) and a steady breath. Not sent
+yet: the look of a feeling (`expressions` is empty).
 
 If the engine does not start, or is not ready within `readySec`, the module is left off and the rest of the
 core runs. If it stops later, that is logged and no more poses are sent (the body page then follows the next
