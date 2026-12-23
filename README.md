@@ -5,18 +5,32 @@ How she moves from the voices, as a module of the core: the `sway` module (the p
 it works out as `body.pose` (the kernel's `Pose`, with `source` "sway") about 60 times a second. The body pages
 (`nimbi-body`) follow it and draw it; nothing here knows a model format.
 
-The engine is a program of its own (`arklight-ai-sway`, with its own weights and their own licence); nothing of it
-is in this package. This package only starts it and talks to it, one JSON object a line over stdin and stdout.
+The engine is a separate project, [sway-engine](https://github.com/arklight-cc/sway-engine), with its own weights and
+their own licence; nothing of it is in this package. This package only starts it and talks to it, one JSON object a
+line over stdin and stdout.
+
+## Setting it up
+
+1. Build the engine as its README says (tested on Windows 11 with a Vulkan GPU).
+2. Get the weights, [sway-1-0.17B](https://huggingface.co/arklight-cc/sway-1-0.17B), into one folder, laid out as they are there.
+3. In the core's config, add this package and the module, and say where the two are:
 
 ```toml
+packages = [".../nimbi-sway/src/module.ts"]   # with the ones already there
+modules = ["sway"]                            # likewise
+
 [sway]
 command = "C:/.../sway_engine.exe"   # the engine program
-args = ["serve"]                     # what it is given (its own options too, e.g. "--device", "Vulkan0")
+args = ["serve", "--engine-dir", "C:/.../sway-1-0.17B"]   # what it is given (its own options too, e.g. "--device", "Vulkan0")
 fps = 60
 quietGain = 1        # while she is not speaking, her head, body and gaze move this much more
 wholeRoll = 0        # the whole avatar tilts with her body's tilt, this x it (0.4: as nimbi-motion)
 wholeSec = 0.15      # and this long after it
 readySec = 120                       # how long it may take to load
+feelingWeight = 0.3                  # how far her feeling is mixed in (below)
+
+[sway.feelings]                      # off unless set: the persona's mood word = the engine's tag
+happy = "happy"
 ```
 
 It is not needed: `nimbi-motion` can move her instead, and with both loaded the body page follows the one
@@ -32,6 +46,10 @@ What goes to the engine:
 - **The owner's voice, as it comes** (`voice.audio`), as one unbroken stream: the gaps between packets are
   filled with silence, so the engine's now keeps moving. When they start and stop speaking (`hear.start`,
   `hear.stop`) go in too.
+
+- **Her feeling, mixed in** (`body.feeling`, when `[sway.feelings]` gives the engine's tag for that mood word).
+  What the engine learned to hear in her voice leads; the tag is added at `feelingWeight` (0.3; never 1, as a tag
+  alone moves her the same way every time).
 
 What comes back is frames on that clock, a little ahead of now; the pose sent is the one for now, mixed between
 the frames around it. The engine makes the head and body turns, the eyes (where they look, how closed, their

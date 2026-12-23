@@ -39,6 +39,25 @@ describe('sway in the core', () => {
     expect(poses.length).toBe(n); // stopped
   }, 15_000);
 
+  it('mixes her feeling in for the moods given a tag, and leaves the others to her voice', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nimbi-sway-'));
+    const sway = { command: process.execPath, args: [fake], feelings: { sulky: 'sulk' }, feelingWeight: 0.25 };
+    const k = new Kernel({ config: { sway }, dataRoot: dir, logs: new LogHub({ level: 'debug', keep: 10_000 }) });
+    k.add(new SwayModule());
+    await k.start();
+    const say = () => k.bus.emit('speech.queued', { samples: new Float32Array(1600), startsAt: performance.now(), durationMs: 100 });
+    say(); // no feeling yet
+    k.bus.emit('body.feeling', { feeling: 'sulky' });
+    say();
+    k.bus.emit('body.feeling', { feeling: 'smug' });
+    say();
+    await wait(300);
+    await k.stop();
+    const tags = k.logs.recent(10_000).map((r) => r.msg).filter((l) => l.includes('seen tag'));
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toContain('seen tag sulk 0.25');
+  }, 15_000);
+
   it('is left off when the engine does not start, and the rest of the core runs', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'nimbi-sway-'));
     const k = new Kernel({ config: { sway: { command: process.execPath, args: [fake, '--fail'] } }, dataRoot: dir });

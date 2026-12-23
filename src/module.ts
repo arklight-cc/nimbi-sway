@@ -1,5 +1,5 @@
 /**
- * How she moves from the voices, as a module of the core: it runs a speech-to-motion engine (arklight-ai-sway,
+ * How she moves from the voices, as a module of the core: it runs a speech-to-motion engine (sway-engine,
  * a program of its own with its own weights; nothing of it is in this package), gives it both voices on one
  * clock, and sends what it works out as `body.pose` (source "sway") about `fps` times a second. The body pages
  * (nimbi-body) choose between sources by their settings' `sources` and keep the turns within the model's limits.
@@ -14,6 +14,9 @@
  *   quietGain = 1                        # while she is not speaking, how much larger her head, body and gaze move
  *   wholeRoll = 0                        # the whole avatar tilts with her body's tilt, this x it (0.4: as nimbi-motion)
  *   wholeSec = 0.15                      # and this long after it
+ *   feelingWeight = 0.3                  # how far her own feeling is mixed into what the engine hears in her voice
+ *   [sway.feelings]                      # the persona's mood words and the engine's tags; a word left out: her voice alone
+ *   happy = "happy"
  *
  * In the core's config, the package is this file:
  *   packages = [".../nimbi-sway/src/module.ts"]  and  modules = ["sway"]
@@ -35,6 +38,13 @@ const swaySectionSchema = z.object({
   wholeRoll: z.number().min(-2).max(2).default(0),
   /** How long after the body the whole avatar follows (seconds). */
   wholeSec: z.number().min(0).max(2).default(0.15),
+  /** The persona's mood words and the engine's tag for each; a sentence said in another mood goes by her voice alone. */
+  feelings: z.record(z.string()).default({}),
+  /**
+   * How far the tag is mixed into what the engine hears in her voice. Below 1 on purpose: what it learned
+   * from voices leads, as a tag alone moves her the same way every time.
+   */
+  feelingWeight: z.number().min(0).max(0.9).default(0.3),
 });
 
 /** Breaths a minute, for the pose's breath (the engine does not make one). */
@@ -64,6 +74,7 @@ export class SwayModule implements NimbiModule {
     let state: BodyState = 'awake';
     let listening = false;
     let thinkingSince = -1;
+    let feeling = '';
     this.offs.push(
       ctx.bus.on('speech.queued', ({ samples, startsAt, durationMs }) => {
         const t = clock.sec(startsAt);
@@ -71,6 +82,8 @@ export class SwayModule implements NimbiModule {
         send({ type: 'audio', stream: 'self', t, pcm: pcm(samples) });
         send({ type: 'vad', stream: 'self', t, on: true });
         send({ type: 'vad', stream: 'self', t: end, on: false });
+        const tag = cfg.feelings[feeling];
+        if (tag && cfg.feelingWeight > 0) send({ type: 'tag', t, end, tag, w: cfg.feelingWeight });
         self.add(t, end);
       }),
       ctx.bus.on('speech.cut', ({ at }) => {
@@ -89,6 +102,9 @@ export class SwayModule implements NimbiModule {
         listening = false;
         thinkingSince = clock.sec(at);
         send({ type: 'vad', stream: 'other', t: clock.sec(voiceEndedAt ?? at), on: false });
+      }),
+      ctx.bus.on('body.feeling', ({ feeling: f }) => {
+        feeling = f;
       }),
       ctx.bus.on('body.state', ({ state: s }) => {
         state = s;

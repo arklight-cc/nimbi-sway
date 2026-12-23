@@ -9,6 +9,7 @@ export const RATE = 16_000;
 export type ToEngine =
   | { type: 'audio'; stream: 'self' | 'other'; t: number; pcm: string }
   | { type: 'vad'; stream: 'self' | 'other'; t: number; on: boolean }
+  | { type: 'tag'; t: number; end: number; tag: string; w: number }
   | { type: 'cut'; stream: 'self'; t: number }
   | { type: 'tick'; t: number }
   | { type: 'reset' }

@@ -7,7 +7,7 @@ if (process.argv.includes('--fail')) process.exit(3);
 process.stdout.write(JSON.stringify({ type: 'ready', fps: 37.5, lead: 0.3 }) + '\n');
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line);
-  process.stderr.write(`seen ${m.type} ${m.stream ?? ''}\n`);
+  process.stderr.write(`seen ${m.type} ${m.stream ?? m.tag ?? ''}${m.w === undefined ? '' : ` ${m.w}`}\n`);
   if (m.type === 'stop') break;
   if (typeof m.t === 'number') process.stdout.write(JSON.stringify({ type: 'frame', t: m.t + 0.3, pose: ch(m.t + 0.3) }) + '\n');
 }

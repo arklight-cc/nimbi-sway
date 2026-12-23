@@ -1,6 +1,6 @@
 /**
  * The speech-to-motion engine as a child process: one JSON object a line both ways over stdin and stdout
- * (arklight-ai-sway's `serve`). It prints {"type":"ready",...} once it has loaded, then a frame line for each
+ * (sway-engine's `serve`). It prints {"type":"ready",...} once it has loaded, then a frame line for each
  * frame it works out. Its stderr is its log.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
